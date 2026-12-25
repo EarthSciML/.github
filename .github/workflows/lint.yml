@@ -354,6 +354,18 @@ jobs:
         with:
           repository: ${{ inputs.repository }}
           ref: ${{ inputs.ref }}
+      # lean-action's own cache holds all of .lake, Mathlib included, under a
+      # key that ends in the commit, so every commit of every branch saves all
+      # of it again. Mathlib comes from its own cache server. Only this
+      # package's build is cached here: any run restores the nearest one for
+      # the same toolchain and dependencies, and main saves one when the
+      # sources have changed.
+      - id: lean-build-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ inputs.lean-dir }}/.lake/build
+          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/lean-toolchain', inputs.lean-dir), format('{0}/lake-manifest.json', inputs.lean-dir)) }}-${{ hashFiles(format('{0}/**/*.lean', inputs.lean-dir), format('{0}/lakefile.*', inputs.lean-dir)) }}
+          restore-keys: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/lean-toolchain', inputs.lean-dir), format('{0}/lake-manifest.json', inputs.lean-dir)) }}-
       # The axiom audit reads the kernel environment, so it catches sorry,
       # native_decide and custom axioms, including ones reached through imports.
       - uses: leanprover/lean-action@v1
@@ -362,3 +374,9 @@ jobs:
           build-args: ${{ inputs.lean-build-args }}
           axiom-audit: true
           axiom-audit-allow: ${{ inputs.lean-axiom-allow }}
+          use-github-cache: false
+      - if: ${{ github.ref == 'refs/heads/main' && steps.lean-build-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ inputs.lean-dir }}/.lake/build
+          key: ${{ steps.lean-build-cache.outputs.cache-primary-key }}
